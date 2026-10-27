@@ -20,7 +20,7 @@ from generar_qr import (
     guardar_qr,
     normalizar_color_rgba,
 )
-from gui import VentanaPrincipal
+from gui import APP_ID, BYTES_LOGO_APP, VentanaPrincipal, cargar_icono_aplicacion
 
 
 class TestGeneradorQR(unittest.TestCase):
@@ -244,6 +244,10 @@ class TestGeneradorQR(unittest.TestCase):
         ventana._generar_preview_en_vivo()
         self.assertFalse(ventana.btn_guardar.isEnabled())
         self.assertEqual(ventana.slider_logo.value(), 22)
+        self.assertEqual(ventana.objectName(), APP_ID)
+        self.assertFalse(ventana.windowIcon().isNull())
+        self.assertGreater(len(BYTES_LOGO_APP), 0)
+        self.assertFalse(cargar_icono_aplicacion().isNull())
         ventana.close()
 
 

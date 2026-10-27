@@ -5,14 +5,13 @@ import sys
 from typing import Optional
 from PIL import Image
 
-from PySide6.QtCore import Qt, QTimer, QSize
+from PySide6.QtCore import Qt, QTimer, QSize, QSignalBlocker
 from PySide6.QtGui import (
     QColor,
     QFont,
     QGuiApplication,
     QImage,
     QPixmap,
-    QPainter,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -39,7 +38,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from generar_qr import generar_imagen_qr, guardar_qr
+from generar_qr import (
+    LIMITE_LOGO_POR_NIVEL,
+    calcular_ratio_contraste,
+    generar_imagen_qr,
+    guardar_imagen_qr,
+    normalizar_color_rgba,
+)
 
 
 ESTILO_APP = """
@@ -204,7 +209,7 @@ class VentanaPrincipal(QMainWindow):
         self._timer_debounce.timeout.connect(self._generar_preview_en_vivo)
 
         self._construir_ui()
-        self._solicitar_actualizacion()
+        self._generar_preview_en_vivo()
 
     def _construir_ui(self):
         widget_central = QWidget()
@@ -213,8 +218,9 @@ class VentanaPrincipal(QMainWindow):
         layout_principal.setContentsMargins(14, 14, 14, 14)
         layout_principal.setSpacing(14)
 
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.setChildrenCollapsible(False)
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.splitterMoved.connect(lambda *_: self._redimensionar_preview())
 
         # ---------------- Panel Izquierdo: Formulario de Controles ----------------
         scroll_area = QScrollArea()
@@ -231,7 +237,9 @@ class VentanaPrincipal(QMainWindow):
         layout_contenido = QVBoxLayout(grupo_contenido)
 
         self.txt_contenido = QPlainTextEdit()
-        self.txt_contenido.setPlaceholderText("Escribe aquí la URL, texto, credenciales Wi-Fi, vCard o cualquier dato...")
+        self.txt_contenido.setPlaceholderText(
+            "Escribe aquí la URL, texto, credenciales Wi-Fi, vCard o cualquier dato..."
+        )
         self.txt_contenido.setMinimumHeight(80)
         self.txt_contenido.setMaximumHeight(120)
         self.txt_contenido.textChanged.connect(self._solicitar_actualizacion)
@@ -264,7 +272,7 @@ class VentanaPrincipal(QMainWindow):
         layout_slider_logo = QHBoxLayout()
         lbl_tam_logo = QLabel("Tamaño:")
         self.slider_logo = QSlider(Qt.Orientation.Horizontal)
-        self.slider_logo.setRange(10, 35)
+        self.slider_logo.setRange(10, int(LIMITE_LOGO_POR_NIVEL["H"] * 100))
         self.slider_logo.setValue(22)
         self.slider_logo.valueChanged.connect(self._on_slider_logo_cambio)
 
@@ -291,7 +299,7 @@ class VentanaPrincipal(QMainWindow):
         self.btn_color_qr.clicked.connect(self._elegir_color_qr)
 
         self.input_hex_qr = QLineEdit(self._color_qr)
-        self.input_hex_qr.setFixedWidth(85)
+        self.input_hex_qr.setFixedWidth(95)
         self.input_hex_qr.textChanged.connect(self._on_hex_qr_cambio)
 
         layout_colores.addWidget(lbl_color_qr, 0, 0)
@@ -305,7 +313,7 @@ class VentanaPrincipal(QMainWindow):
         self.btn_color_fondo.clicked.connect(self._elegir_color_fondo)
 
         self.input_hex_fondo = QLineEdit(self._color_fondo)
-        self.input_hex_fondo.setFixedWidth(85)
+        self.input_hex_fondo.setFixedWidth(95)
         self.input_hex_fondo.textChanged.connect(self._on_hex_fondo_cambio)
 
         layout_colores.addWidget(lbl_color_fondo, 1, 0)
@@ -327,7 +335,7 @@ class VentanaPrincipal(QMainWindow):
         self.combo_correccion.addItem("Q - Media-Alta (~25%)", "Q")
         self.combo_correccion.addItem("M - Media (~15%)", "M")
         self.combo_correccion.addItem("L - Baja (~7%)", "L")
-        self.combo_correccion.currentIndexChanged.connect(self._solicitar_actualizacion)
+        self.combo_correccion.currentIndexChanged.connect(self._on_correccion_cambio)
 
         lbl_quiet_zone = QLabel("Margen (Quiet Zone):")
         self.spin_quiet_zone = QSpinBox()
@@ -369,7 +377,7 @@ class VentanaPrincipal(QMainWindow):
         layout_formulario.addStretch()
 
         scroll_area.setWidget(panel_formulario)
-        splitter.addWidget(scroll_area)
+        self.splitter.addWidget(scroll_area)
 
         # ---------------- Panel Derecho: Visor en Tiempo Real ----------------
         panel_visor = QWidget()
@@ -404,16 +412,20 @@ class VentanaPrincipal(QMainWindow):
 
         self.lbl_canvas_qr = QLabel()
         self.lbl_canvas_qr.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_canvas_qr.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.lbl_canvas_qr.setMinimumSize(1, 1)
+        self.lbl_canvas_qr.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding,
+        )
         layout_marco.addWidget(self.lbl_canvas_qr)
 
         layout_visor.addWidget(self.marco_preview, 1)
 
-        splitter.addWidget(panel_visor)
-        splitter.setStretchFactor(0, 4)
-        splitter.setStretchFactor(1, 5)
+        self.splitter.addWidget(panel_visor)
+        self.splitter.setStretchFactor(0, 4)
+        self.splitter.setStretchFactor(1, 5)
 
-        layout_principal.addWidget(splitter)
+        layout_principal.addWidget(self.splitter)
 
         # Barra de estado
         self.status_bar = QStatusBar()
@@ -430,41 +442,71 @@ class VentanaPrincipal(QMainWindow):
         self.lbl_valor_slider.setText(f"{valor}%")
         self._solicitar_actualizacion()
 
+    def _on_correccion_cambio(self):
+        nivel = self.combo_correccion.currentData() or "H"
+        max_porcentaje = int(LIMITE_LOGO_POR_NIVEL.get(nivel, 0.30) * 100)
+        with QSignalBlocker(self.slider_logo):
+            if self.slider_logo.value() > max_porcentaje:
+                self.slider_logo.setValue(max_porcentaje)
+                self.lbl_valor_slider.setText(f"{max_porcentaje}%")
+            self.slider_logo.setMaximum(max_porcentaje)
+        self._solicitar_actualizacion()
+
     def _actualizar_botones_color(self):
+        r1, g1, b1, a1 = normalizar_color_rgba(self._color_qr)
+        r2, g2, b2, a2 = normalizar_color_rgba(self._color_fondo)
         self.btn_color_qr.setStyleSheet(
-            f"background-color: {self._color_qr}; border: 1px solid #777; border-radius: 4px;"
+            f"background-color: rgba({r1}, {g1}, {b1}, {a1}); border: 1px solid #777; border-radius: 4px;"
         )
         self.btn_color_fondo.setStyleSheet(
-            f"background-color: {self._color_fondo}; border: 1px solid #777; border-radius: 4px;"
+            f"background-color: rgba({r2}, {g2}, {b2}, {a2}); border: 1px solid #777; border-radius: 4px;"
         )
 
     def _elegir_color_qr(self):
-        color = QColorDialog.getColor(QColor(self._color_qr), self, "Seleccionar color del QR")
+        r, g, b, a = normalizar_color_rgba(self._color_qr)
+        color = QColorDialog.getColor(QColor(r, g, b, a), self, "Seleccionar color del QR")
         if color.isValid():
             self._color_qr = color.name()
-            self.input_hex_qr.setText(self._color_qr)
+            with QSignalBlocker(self.input_hex_qr):
+                self.input_hex_qr.setText(self._color_qr)
+            self.input_hex_qr.setStyleSheet("")
             self._actualizar_botones_color()
             self._solicitar_actualizacion()
 
     def _elegir_color_fondo(self):
-        color = QColorDialog.getColor(QColor(self._color_fondo), self, "Seleccionar color de fondo")
+        r, g, b, a = normalizar_color_rgba(self._color_fondo)
+        color = QColorDialog.getColor(QColor(r, g, b, a), self, "Seleccionar color de fondo")
         if color.isValid():
             self._color_fondo = color.name()
-            self.input_hex_fondo.setText(self._color_fondo)
+            with QSignalBlocker(self.input_hex_fondo):
+                self.input_hex_fondo.setText(self._color_fondo)
+            self.input_hex_fondo.setStyleSheet("")
             self._actualizar_botones_color()
             self._solicitar_actualizacion()
 
     def _on_hex_qr_cambio(self, texto: str):
-        if QColor.isValidColorName(texto):
-            self._color_qr = texto
+        try:
+            normalizar_color_rgba(texto)
+            self._color_qr = texto.strip()
+            self.input_hex_qr.setStyleSheet("")
             self._actualizar_botones_color()
             self._solicitar_actualizacion()
+        except ValueError:
+            self.input_hex_qr.setStyleSheet("border: 1px solid #e05252;")
+            self.status_bar.showMessage("Color del QR inválido (usa HEX como #1a1a1a)", 3000)
 
     def _on_hex_fondo_cambio(self, texto: str):
-        if QColor.isValidColorName(texto):
-            self._color_fondo = texto
+        try:
+            normalizar_color_rgba(texto)
+            self._color_fondo = texto.strip()
+            self.input_hex_fondo.setStyleSheet("")
             self._actualizar_botones_color()
             self._solicitar_actualizacion()
+        except ValueError:
+            self.input_hex_fondo.setStyleSheet("border: 1px solid #e05252;")
+            self.status_bar.showMessage(
+                "Color de fondo inválido (usa HEX como #ffffff o 'transparent')", 3000
+            )
 
     def _seleccionar_logo(self):
         ruta, _ = QFileDialog.getOpenFileName(
@@ -474,33 +516,55 @@ class VentanaPrincipal(QMainWindow):
             "Imágenes (*.png *.jpg *.jpeg *.webp *.bmp *.svg);;Todos los archivos (*.*)",
         )
         if ruta:
-            self.input_ruta_logo.setText(ruta)
+            with QSignalBlocker(self.input_ruta_logo):
+                self.input_ruta_logo.setText(ruta)
             self._solicitar_actualizacion()
 
     def _limpiar_logo(self):
-        self.input_ruta_logo.clear()
+        with QSignalBlocker(self.input_ruta_logo):
+            self.input_ruta_logo.clear()
+        self.input_ruta_logo.setStyleSheet("")
         self._solicitar_actualizacion()
 
     def _restablecer_valores(self):
-        self.txt_contenido.clear()
-        self.input_ruta_logo.clear()
-        self.slider_logo.setValue(22)
-        self._color_qr = "#1a1a1a"
-        self._color_fondo = "#ffffff"
-        self.input_hex_qr.setText(self._color_qr)
-        self.input_hex_fondo.setText(self._color_fondo)
+        bloqueadores = [
+            QSignalBlocker(self.txt_contenido),
+            QSignalBlocker(self.input_ruta_logo),
+            QSignalBlocker(self.slider_logo),
+            QSignalBlocker(self.input_hex_qr),
+            QSignalBlocker(self.input_hex_fondo),
+            QSignalBlocker(self.combo_correccion),
+            QSignalBlocker(self.spin_quiet_zone),
+            QSignalBlocker(self.spin_resolucion),
+        ]
+        try:
+            self.txt_contenido.clear()
+            self.input_ruta_logo.clear()
+            self.input_ruta_logo.setStyleSheet("")
+            self.combo_correccion.setCurrentIndex(0)
+            self.slider_logo.setMaximum(int(LIMITE_LOGO_POR_NIVEL["H"] * 100))
+            self.slider_logo.setValue(22)
+            self.lbl_valor_slider.setText("22%")
+            self._color_qr = "#1a1a1a"
+            self._color_fondo = "#ffffff"
+            self.input_hex_qr.setText(self._color_qr)
+            self.input_hex_qr.setStyleSheet("")
+            self.input_hex_fondo.setText(self._color_fondo)
+            self.input_hex_fondo.setStyleSheet("")
+            self.spin_quiet_zone.setValue(4)
+            self.spin_resolucion.setValue(16)
+        finally:
+            del bloqueadores
+
         self._actualizar_botones_color()
-        self.combo_correccion.setCurrentIndex(0)
-        self.spin_quiet_zone.setValue(4)
-        self.spin_resolucion.setValue(16)
         self._solicitar_actualizacion()
         self.status_bar.showMessage("Valores restablecidos por defecto", 3000)
 
     def _generar_preview_en_vivo(self):
         """Genera el QR en memoria y actualiza el visor en tiempo real."""
-        contenido = self.txt_contenido.toPlainText().strip()
+        contenido = self.txt_contenido.toPlainText()
 
-        if not contenido:
+        if not contenido or not contenido.strip():
             self._imagen_pil_actual = None
             self._pixmap_actual = None
             self.btn_guardar.setEnabled(False)
@@ -517,17 +581,38 @@ class VentanaPrincipal(QMainWindow):
         border = self.spin_quiet_zone.value()
         box_size = self.spin_resolucion.value()
 
+        advertencia_logo: Optional[str] = None
+
         try:
-            pil_img = generar_imagen_qr(
-                contenido=contenido,
-                ruta_logo=ruta_logo,
-                color_qr=self._color_qr,
-                color_fondo=self._color_fondo,
-                proporcion_logo=proporcion_logo,
-                nivel_correccion=nivel_correccion,
-                box_size=box_size,
-                border=border,
-            )
+            try:
+                pil_img = generar_imagen_qr(
+                    contenido=contenido,
+                    ruta_logo=ruta_logo,
+                    color_qr=self._color_qr,
+                    color_fondo=self._color_fondo,
+                    proporcion_logo=proporcion_logo,
+                    nivel_correccion=nivel_correccion,
+                    box_size=box_size,
+                    border=border,
+                    estricto_logo=True,
+                )
+                self.input_ruta_logo.setStyleSheet("")
+            except Exception as err_logo:
+                if ruta_logo:
+                    advertencia_logo = str(err_logo)
+                    self.input_ruta_logo.setStyleSheet("border: 1px solid #e0a040;")
+                    pil_img = generar_imagen_qr(
+                        contenido=contenido,
+                        ruta_logo=None,
+                        color_qr=self._color_qr,
+                        color_fondo=self._color_fondo,
+                        proporcion_logo=proporcion_logo,
+                        nivel_correccion=nivel_correccion,
+                        box_size=box_size,
+                        border=border,
+                    )
+                else:
+                    raise
 
             self._imagen_pil_actual = pil_img
             ancho, alto = pil_img.size
@@ -548,31 +633,57 @@ class VentanaPrincipal(QMainWindow):
             self.lbl_canvas_qr.setText("")
             self.btn_guardar.setEnabled(True)
             self.btn_copiar.setEnabled(True)
-            self.status_bar.showMessage("QR actualizado en tiempo real", 2000)
+
+            if advertencia_logo:
+                self.status_bar.showMessage(
+                    f"⚠️ Logotipo no aplicado: {advertencia_logo}", 5000
+                )
+            else:
+                rgba_qr = normalizar_color_rgba(self._color_qr)
+                rgba_fondo = normalizar_color_rgba(self._color_fondo)
+                contraste = calcular_ratio_contraste(rgba_qr, rgba_fondo)
+                if contraste < 3.0:
+                    self.status_bar.showMessage(
+                        f"⚠️ Bajo contraste ({contraste:.1f}:1). Algunos lectores podrían no escanear el QR.",
+                        5000,
+                    )
+                else:
+                    self.status_bar.showMessage("QR actualizado en tiempo real", 2000)
 
         except Exception as error:
             self._imagen_pil_actual = None
             self._pixmap_actual = None
             self.btn_guardar.setEnabled(False)
             self.btn_copiar.setEnabled(False)
+            self.lbl_canvas_qr.setPixmap(QPixmap())
             self.lbl_canvas_qr.setText(f"⚠️ Error al generar: {error}")
             self.lbl_canvas_qr.setStyleSheet("color: #ff6666; font-size: 13px;")
             self.status_bar.showMessage(f"Error: {error}", 5000)
 
     def _redimensionar_preview(self):
-        """Ajusta la imagen mostrada al tamaño disponible en el visor manteniendo proporción."""
+        """Ajusta la imagen mostrada al tamaño disponible en el visor manteniendo proporción y nitidez."""
         if not self._pixmap_actual:
             return
 
         tamano_disponible = self.marco_preview.size() - QSize(36, 36)
-        limite = max(120, min(tamano_disponible.width(), tamano_disponible.height()))
+        limite_logico = max(120, min(tamano_disponible.width(), tamano_disponible.height()))
+        dpr = max(1.0, self.devicePixelRatioF())
+        limite_fisico = int(round(limite_logico * dpr))
+
+        # Si ampliamos una imagen pequeña, usar vecino más cercano (FastTransformation) para mantener bordes nítidos
+        modo_transformacion = (
+            Qt.TransformationMode.FastTransformation
+            if limite_fisico >= self._pixmap_actual.width()
+            else Qt.TransformationMode.SmoothTransformation
+        )
 
         pixmap_escalado = self._pixmap_actual.scaled(
-            limite,
-            limite,
+            limite_fisico,
+            limite_fisico,
             Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
+            modo_transformacion,
         )
+        pixmap_escalado.setDevicePixelRatio(dpr)
         self.lbl_canvas_qr.setPixmap(pixmap_escalado)
 
     def resizeEvent(self, event):
@@ -581,6 +692,10 @@ class VentanaPrincipal(QMainWindow):
 
     def _guardar_archivo_qr(self):
         """Muestra el diálogo para guardar el archivo del QR generado."""
+        if self._timer_debounce.isActive():
+            self._timer_debounce.stop()
+            self._generar_preview_en_vivo()
+
         if not self._imagen_pil_actual:
             QMessageBox.warning(
                 self,
@@ -593,30 +708,28 @@ class VentanaPrincipal(QMainWindow):
             self,
             "Guardar código QR",
             "codigo_qr.png",
-            "Imagen PNG (*.png);;Imagen JPEG (*.jpg *.jpeg);;Todos los archivos (*.*)",
+            "Imagen PNG (*.png);;Imagen JPEG (*.jpg *.jpeg);;Imagen WebP (*.webp);;Imagen BMP (*.bmp);;Todos los archivos (*.*)",
         )
 
         if not ruta_archivo:
             return
 
-        contenido = self.txt_contenido.toPlainText().strip()
-        ruta_logo = self.input_ruta_logo.text().strip() or None
-        proporcion_logo = self.slider_logo.value() / 100.0
-        nivel_correccion = self.combo_correccion.currentData() or "H"
-        border = self.spin_quiet_zone.value()
-        box_size = self.spin_resolucion.value()
+        # Asegurar extensión acorde al filtro si el usuario no especificó ninguna
+        _, ext = os.path.splitext(ruta_archivo)
+        if not ext:
+            if "JPEG" in filtro:
+                ruta_archivo += ".jpg"
+            elif "WebP" in filtro:
+                ruta_archivo += ".webp"
+            elif "BMP" in filtro:
+                ruta_archivo += ".bmp"
+            else:
+                ruta_archivo += ".png"
 
         try:
-            ruta_final = guardar_qr(
-                contenido=contenido,
+            ruta_final = guardar_imagen_qr(
+                self._imagen_pil_actual,
                 archivo_salida=ruta_archivo,
-                ruta_logo=ruta_logo,
-                color_qr=self._color_qr,
-                color_fondo=self._color_fondo,
-                proporcion_logo=proporcion_logo,
-                nivel_correccion=nivel_correccion,
-                box_size=box_size,
-                border=border,
             )
             self.status_bar.showMessage(f"QR guardado exitosamente en: {ruta_final}", 6000)
             QMessageBox.information(
@@ -629,6 +742,10 @@ class VentanaPrincipal(QMainWindow):
 
     def _copiar_al_portapapeles(self):
         """Copia la imagen del QR actual al portapapeles del sistema operativo."""
+        if self._timer_debounce.isActive():
+            self._timer_debounce.stop()
+            self._generar_preview_en_vivo()
+
         if not self._pixmap_actual:
             return
 

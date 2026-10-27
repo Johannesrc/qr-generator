@@ -2,23 +2,12 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR"
 
-# Verificar y preparar el entorno virtual si no existe
-if [ ! -d ".venv" ]; then
+# Verificar y preparar el entorno virtual si no existe o está incompleto
+if [ ! -x "$SCRIPT_DIR/.venv/bin/python" ]; then
     echo "[*] Entorno virtual no encontrado. Creando y sincronizando con uv..."
-    uv sync
+    (cd "$SCRIPT_DIR" && uv sync)
 fi
 
-# Montar (activar) entorno virtual
-# shellcheck disable=SC1091
-source .venv/bin/activate
-
-# Desmontar (desactivar) al finalizar o en caso de interrupción
-cleanup() {
-    deactivate 2>/dev/null || true
-}
-trap cleanup EXIT
-
-# Ejecutar el generador con los parámetros pasados
-python generar_qr.py "$@"
+# Ejecutar el generador conservando el directorio de trabajo actual del usuario
+exec "$SCRIPT_DIR/.venv/bin/python" "$SCRIPT_DIR/generar_qr.py" "$@"

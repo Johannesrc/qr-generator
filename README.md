@@ -4,12 +4,12 @@ Aplicación en Python con interfaz gráfica en **PySide6** y modo CLI para la ge
 
 ## Características
 
-- **Interfaz Gráfica Intuitiva (PySide6)**: Formulario completo con paleta de colores interactiva, selector de logotipo con control de tamaño y visor en tiempo real con debounce.
+- **Interfaz Gráfica Intuitiva (PySide6)**: Formulario completo con paleta de colores interactiva, validación en tiempo real de contraste y formato, selector de logotipo (incluyendo soporte nativo para `.svg` vectorial y corrección de orientación EXIF) y visor con debounce.
 - **Generador General y Universal**: Sin textos ni enlaces predeterminados de negocios específicos. Admite cualquier URL, texto plano, credenciales de red, vCard, etc.
-- **Visor en Tiempo Real**: Visualización inmediata del código QR a medida que se ingresa el texto, se cambian los colores o se ajusta el logotipo.
-- **Acciones Rápidas**: Botón para exportar/guardar en archivo (PNG o JPEG) y botón para copiar la imagen directamente al portapapeles del sistema.
-- **Protección de Logotipo Central**: Fondo protector automático con esquinas redondeadas en el centro para evitar interferencias con los patrones de lectura del escáner.
-- **Modo CLI**: Ejecución por línea de comandos para automatización y scripts.
+- **Visor en Tiempo Real**: Visualización inmediata del código QR a medida que se ingresa el texto, se cambian los colores o se ajusta el logotipo, con escalado nítido adaptado a pantallas HiDPI.
+- **Acciones Rápidas**: Botón para exportar/guardar en archivo (`PNG`, `JPEG`, `WebP` o `BMP`) y botón para copiar la imagen directamente al portapapeles del sistema.
+- **Protección Inteligente de Logotipo Central**: Fondo protector automático con esquinas redondeadas simétricas, composición alfa sin sangrado de módulos y límite dinámico de tamaño según el nivel de corrección Reed-Solomon (`L`, `M`, `Q`, `H`).
+- **Modo CLI Completo**: Ejecución por línea de comandos para automatización y scripts con soporte para todos los parámetros técnicos.
 
 ## Requisitos
 
@@ -18,7 +18,7 @@ Aplicación en Python con interfaz gráfica en **PySide6** y modo CLI para la ge
 
 ## Instalación
 
-El proyecto gestiona sus dependencias mediante `uv`. Para sincronizar el entorno local e instalar los paquetes requeridos (incluido PySide6):
+El proyecto gestiona sus dependencias mediante `uv`. Para sincronizar el entorno local e instalar los paquetes requeridos (incluido PySide6 y Pillow):
 
 ```bash
 uv sync
@@ -46,8 +46,8 @@ Puedes generar códigos QR directamente desde la terminal pasando el contenido d
 # Ejemplo básico
 ./run.sh -u "https://mi-sitio-web.com" -o "mi_codigo.png"
 
-# Con logotipo central y colores personalizados
-./run.sh -u "https://mi-sitio-web.com" -l "ruta/al/logo.png" -c "#0f4c81" -b "#ffffff" -o "qr_corporativo.png"
+# Con logotipo central (PNG/JPG/SVG), tamaño personalizado y colores
+./run.sh -u "https://mi-sitio-web.com" -l "ruta/al/logo.svg" -s 0.24 -c "#0f4c81" -b "#ffffff" -o "qr_corporativo.png"
 
 # Ver todas las opciones disponibles
 ./run.sh --help
@@ -58,9 +58,12 @@ Puedes generar códigos QR directamente desde la terminal pasando el contenido d
 | Parámetro | Argumento | Valor por defecto | Descripción |
 |---|---|---|---|
 | `-u`, `--url` | `<TEXTO/URL>` | *Ninguno* (requerido en CLI) | Texto, enlace o contenido a codificar |
-| `-l`, `--logo` | `<RUTA>` | `None` | Ruta de la imagen o logotipo central (PNG, JPG, etc.) |
-| `-o`, `--output` | `<ARCHIVO>` | `codigo_qr.png` | Nombre y ruta del archivo de imagen resultante |
+| `-l`, `--logo` | `<RUTA>` | `None` | Ruta de la imagen o logotipo central (`PNG`, `JPG`, `WEBP`, `BMP`, `SVG`) |
+| `-s`, `--logo-size` | `<PROPORCIÓN>` | `0.22` | Proporción del logotipo respecto a la matriz del QR (`0.05` a `0.30`) |
+| `-o`, `--output` | `<ARCHIVO>` | `codigo_qr.png` | Nombre y ruta del archivo de imagen resultante (`PNG`, `JPG`, `WEBP`, `BMP`) |
 | `-c`, `--color` | `<COLOR>` | `#1a1a1a` | Color de los módulos del QR (HEX o nombre) |
-| `-b`, `--bg` | `<COLOR>` | `#ffffff` | Color de fondo del QR (HEX o nombre) |
-| `-e`, `--error-correction` | `[L, M, Q, H]` | `H` | Nivel de corrección de errores (L: ~7%, M: ~15%, Q: ~25%, H: ~30%) |
+| `-b`, `--bg` | `<COLOR>` | `#ffffff` | Color de fondo del QR (HEX, nombre o `transparent`) |
+| `-e`, `--error-correction` | `[L, M, Q, H]` | `H` | Nivel de corrección de errores (`L`: ~7%, `M`: ~15%, `Q`: ~25%, `H`: ~30%) |
+| `--box-size` | `<PÍXELES>` | `16` | Resolución en píxeles por cada módulo del QR (`1` a `64`) |
+| `--border` | `<MÓDULOS>` | `4` | Ancho del margen perimetral (*Quiet Zone*) en módulos (`0` a `20`) |
 | `--gui` | *Flag* | *False* | Fuerza el inicio de la interfaz gráfica interactiva |

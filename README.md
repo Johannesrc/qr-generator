@@ -24,6 +24,18 @@ El proyecto gestiona sus dependencias mediante `uv`. Para sincronizar el entorno
 uv sync
 ```
 
+### Instalación como Aplicación de Escritorio (Ubuntu / GNOME)
+
+Puedes instalar la aplicación a nivel de usuario (sin `sudo`) para que aparezca en el menú de aplicaciones de GNOME, en el Dock y como comando `generador-qr` en `~/.local/bin`:
+
+```bash
+# Instalar binario, iconos hicolor (48x48 a 512x512) y lanzador .desktop
+./install.sh
+
+# Desinstalar limpiamente del sistema de usuario
+./uninstall.sh
+```
+
 ## Ejecución
 
 ### 1. Interfaz Gráfica (Modo Recomendado)

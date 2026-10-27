@@ -10,6 +10,7 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QGuiApplication,
+    QIcon,
     QImage,
     QPixmap,
 )
@@ -45,6 +46,49 @@ from generar_qr import (
     guardar_imagen_qr,
     normalizar_color_rgba,
 )
+
+APP_ID = "com.johannes.generadorqr"
+APP_NOMBRE = "Generador de Códigos QR"
+
+
+def _leer_bytes_logo_incrustado() -> bytes:
+    """Lee en memoria los bytes del icono oficial desde assets/ (equivalente a include_bytes!)."""
+    base_dir = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    rutas_candidatas = [
+        os.path.join(base_dir, "assets", "logo.webp"),
+        os.path.join(base_dir, "assets", "icon.png"),
+        os.path.expanduser(f"~/.local/share/icons/hicolor/512x512/apps/{APP_ID}.png"),
+    ]
+    for ruta in rutas_candidatas:
+        if os.path.isfile(ruta):
+            try:
+                with open(ruta, "rb") as f:
+                    return f.read()
+            except OSError:
+                continue
+    return b""
+
+
+BYTES_LOGO_APP: bytes = _leer_bytes_logo_incrustado()
+
+
+def cargar_icono_aplicacion() -> QIcon:
+    """Construye el QIcon de la aplicación a partir de los bytes incrustados y del tema del sistema."""
+    icono = QIcon.fromTheme(APP_ID)
+    if BYTES_LOGO_APP:
+        pixmap_base = QPixmap()
+        if pixmap_base.loadFromData(BYTES_LOGO_APP):
+            icono = QIcon()
+            for tam in (512, 256, 128, 64, 48, 32, 16):
+                icono.addPixmap(
+                    pixmap_base.scaled(
+                        tam,
+                        tam,
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    )
+                )
+    return icono
 
 
 ESTILO_APP = """
@@ -193,6 +237,10 @@ class VentanaPrincipal(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Generador Universal de Códigos QR")
+        self.setObjectName(APP_ID)
+        icono_ventana = cargar_icono_aplicacion()
+        if not icono_ventana.isNull():
+            self.setWindowIcon(icono_ventana)
         self.resize(1020, 720)
         self.setMinimumSize(850, 580)
 
@@ -758,7 +806,22 @@ def iniciar_gui() -> int:
     """Punto de entrada para ejecutar la interfaz gráfica PySide6."""
     app = QApplication.instance()
     if app is None:
-        app = QApplication(sys.argv)
+        # Asegurar que WM_CLASS en X11 y app_id en Wayland coincidan con APP_ID.desktop
+        argv = list(sys.argv)
+        if argv:
+            argv[0] = APP_ID
+        else:
+            argv = [APP_ID]
+        app = QApplication(argv)
+
+    app.setApplicationName(APP_ID)
+    app.setApplicationDisplayName(APP_NOMBRE)
+    app.setOrganizationDomain("johannes.com")
+    QGuiApplication.setDesktopFileName(APP_ID)
+
+    icono_app = cargar_icono_aplicacion()
+    if not icono_app.isNull():
+        app.setWindowIcon(icono_app)
 
     app.setStyleSheet(ESTILO_APP)
     ventana = VentanaPrincipal()

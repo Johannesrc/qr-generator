@@ -5,6 +5,7 @@
 __pycache__/
 *.py[cod]
 *$py.class
+.pytest_cache/
 
 # Distribution / packaging
 dist/
@@ -13,3 +14,4 @@ build/
 
 # Generated QR outputs
 qr_*.png
+codigo_qr.*

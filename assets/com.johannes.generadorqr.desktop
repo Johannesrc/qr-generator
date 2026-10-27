@@ -1,0 +1,18 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Generador de Códigos QR
+Name[es]=Generador de Códigos QR
+GenericName=Generador de Códigos QR
+GenericName[es]=Generador de Códigos QR
+Comment=Universal QR Code Generator with custom logos and colors
+Comment[es]=Generador universal de códigos QR con logotipos y colores personalizados
+TryExec=generador-qr
+Exec=generador-qr --gui
+Icon=com.johannes.generadorqr
+Terminal=false
+StartupNotify=true
+StartupWMClass=com.johannes.generadorqr
+Categories=Utility;Qt;
+Keywords=QR;QR Code;Barcode;Generator;Logo;Generador;Código QR;Barras;Imagen;
+Keywords[es]=QR;Código QR;Generador;Barras;Logo;Imagen;
